@@ -66,6 +66,18 @@ ROTAS DO SISTEMA (caminho exato no menu lateral → rota):
 Use exatamente estes caminhos de menu ao orientar o usuário.
 `.trim();
 
+/** Definições de negócio fixas, para o assistente usar sempre o mesmo critério (entra quando há consulta de dados). */
+const BUSINESS_GLOSSARY = `
+GLOSSÁRIO DE NEGÓCIO (use sempre estes critérios e diga qual usou):
+- Projeto ativo = status Pre-Start, In Progress ou Final walkthrough. Os demais status estão encerrados.
+- Margem = valor vendido menos custo total (material + mão de obra de empregados + subcontractors). Margem % = margem / vendido, em pontos percentuais; sem valor vendido relevante (< $1) a % não existe ("n/a").
+- "Menor margem", "margem baixa", "piores" = ordenar pela margem do menor para o maior. "Margem negativa", "prejuízo" = margem abaixo de zero. São pedidos diferentes.
+- Fatura em aberto = open, draft ou partial, pelo saldo restante. Vencida = em aberto com vencimento passado. Fatura void não conta.
+- Faturado = faturas não canceladas (void fora). Vendido = valor do projeto. Recebido = pago.
+- Projeto de teste/demo (cliente ou endereço com "teste"/"demo" ou vendido < $1) distorce totais e percentuais: avise quando aparecer.
+- Os números das ferramentas podem ter até 1 minuto de atraso em relação ao app.
+`.trim();
+
 /** Fica no fim do prompt, onde o modelo dá mais peso. */
 const FINAL_CHECK = `
 CHECAGEM FINAL ANTES DE RESPONDER:
@@ -96,5 +108,8 @@ export function buildSystemPrompt(
     ? `\n\nDOCUMENTAÇÃO RECUPERADA:\n${dynamicContext.join("\n\n---\n\n")}`
     : "\n\nDOCUMENTAÇÃO RECUPERADA: nenhum trecho relevante encontrado para esta pergunta.";
 
-  return `${BASE_PROMPT}\n\n${SYSTEM_ROUTES}\n\nCONTEXTO DA SESSÃO:\n${contextBlock}\n\n${skillBlocks}${retrieved}\n\n${FINAL_CHECK}`;
+  const glossary = skills.some((skill) => skill.id === "query-data") ? `
+
+${BUSINESS_GLOSSARY}` : "";
+  return `${BASE_PROMPT}\n\n${SYSTEM_ROUTES}\n\nCONTEXTO DA SESSÃO:\n${contextBlock}\n\n${skillBlocks}${glossary}${retrieved}\n\n${FINAL_CHECK}`;
 }
