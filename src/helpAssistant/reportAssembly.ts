@@ -75,6 +75,14 @@ export function extractContext(args: Record<string, unknown>, output: any, toolN
     context.subcontractorLabel = textOf(output?.subcontractor?.name) ?? textOf(args.subcontractorName);
   }
 
+  if ((toolName === "query_data" || toolName === "analyze") && typeof args.entity === "string") {
+    const { entity: _entity, showTable: _showTable, ...rest } = args as Record<string, unknown>;
+    const entity = args.entity;
+    const spec = JSON.stringify(Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined && !(Array.isArray(value) && !value.length))));
+    // Só guarda consultas pequenas: o objetivo é o modelo reaplicar os filtros num follow-up, não arquivar histórico.
+    if (spec.length <= 1500) context.lastQuery = { tool: toolName, entity, spec };
+  }
+
   return context;
 }
 
@@ -96,6 +104,9 @@ export function describeContext(context: HelpThreadContext | null): string | nul
   }
   if (context.subcontractorId) {
     lines.push(`- Último subcontractor em foco: ${context.subcontractorLabel ?? "(sem nome)"} (subcontractorId=${context.subcontractorId})`);
+  }
+  if (context.lastQuery) {
+    lines.push(`- Última consulta de dados (${context.lastQuery.tool}, entidade ${context.lastQuery.entity}): ${context.lastQuery.spec}. Se o usuário pedir um ajuste ("agora só...", "ordene por...", "inclua...", "e os de março?"), refaça a consulta com ESTES filtros mais o ajuste; se pedir algo diferente, ignore.`);
   }
   if (!lines.length) return null;
   return `CONTEXTO DA CONVERSA (use estes ids quando o usuário disser "esse projeto", "ele", "detalhe isso" ou fizer uma pergunta de projeto sem citar outro; se ele pedir algo da empresa toda, ignore o foco):\n${lines.join("\n")}`;

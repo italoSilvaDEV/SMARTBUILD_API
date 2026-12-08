@@ -6,6 +6,7 @@ import { buildAutoReport } from "../reportAssembly";
 import { AUTO_REPORT_KEY, HelpReport, HelpSkill, HelpTool } from "../types";
 import { annotateMoney, runLegacyQuery } from "./companyData";
 import { receivablesSkill, summarizeInvoices } from "./receivables";
+import { marginPctLabel, onlyNegativeMargin, sortEntries } from "./compareHelpers";
 
 /**
  * Skills de relatório completo, cruzamento entre projetos, mão de obra por
@@ -309,7 +310,8 @@ const METRIC_COLUMNS: Record<Metric, { columns: { key: string; label: string }[]
     pick: (o) => ({
       sold: usd(num(o?.soldValue)),
       margin: usd(num(o?.margin?.value)),
-      marginPct: `${(num(o?.margin?.percentage) * 100).toFixed(1)}%`,
+      // Sem valor vendido relevante o percentual explode (ex.: -21803147.7%); mostra n/a em vez de um número sem sentido.
+      marginPct: marginPctLabel(num(o?.soldValue), num(o?.margin?.percentage)),
       balanceDue: usd(num(o?.balanceDue)),
     }),
   },
@@ -421,7 +423,7 @@ async function resolveProjects(args: Record<string, unknown>, companyId: string,
 
 const compareProjects: HelpTool = {
   name: "compare_projects",
-  description: `Cruza dados específicos de VÁRIOS projetos numa tabela só (uma linha por projeto, com linha de TOTAL). Cobre TODOS os projetos que casam com o filtro (até ${MAX_PROJECTS}), não só alguns. Escolha os campos em "metrics": ${METRICS.join(", ")}. Selecione os projetos por projectIds, ou por search/status (padrão: todos os projetos ativos). sortBy ordena do maior para o menor por uma coluna (ex.: totalCost, margin, overdueAmount); sem sortBy usa a principal da primeira métrica. limit só se o usuário pedir "os N maiores".`,
+  description: `Cruza dados específicos de VÁRIOS projetos numa tabela só (uma linha por projeto, com linha de TOTAL). Cobre TODOS os projetos que casam com o filtro (até ${MAX_PROJECTS}), não só alguns. Escolha os campos em "metrics": ${METRICS.join(", ")}. Selecione os projetos por projectIds, ou por search/status (padrão: todos os projetos ativos). sortBy ordena por uma coluna (ex.: totalCost, margin, overdueAmount); sortDir "desc" (padrão, do maior para o menor) ou "asc" (do menor para o maior, use para "menor margem", "piores", "menores"). sem sortBy usa a principal da primeira métrica. onlyNegative=true devolve SÓ os projetos com margem negativa (prejuízo); use apenas se o usuário pedir margem negativa/prejuízo. limit só se o usuário pedir "os N maiores/menores".`,
   readOnly: true,
   requiredPermissions: PROJECT_FINANCE,
   requiresFullProjectAccess: true,
@@ -434,6 +436,8 @@ const compareProjects: HelpTool = {
       status: { type: "array", items: { type: "string" } },
       metrics: { type: "array", items: { type: "string", enum: [...METRICS] } },
       sortBy: { type: "string", description: "Coluna: totalCost, materials, employees, subs, sold, margin, balanceDue, openAmount, overdueAmount, estimateVsCost, hours, coPending, openTasks" },
+      sortDir: { type: "string", enum: ["asc", "desc"], description: "asc = do menor para o maior (menor margem primeiro); desc = do maior para o menor (padrão)." },
+      onlyNegative: { type: "boolean", description: "true = só projetos com margem negativa (exige a métrica margin)." },
       limit: { type: "number", description: "Só para 'os N maiores/menores'. Sem isso, traz todos." },
     },
     required: ["metrics"],
@@ -474,9 +478,11 @@ const compareProjects: HelpTool = {
 
     const requestedSort = typeof args.sortBy === "string" ? args.sortBy : "";
     const sortKey = requestedSort && entries.some((entry) => requestedSort in entry.raw) ? requestedSort : DEFAULT_SORT[metrics[0]];
-    entries.sort((a, b) => (b.raw[sortKey] ?? Number.NEGATIVE_INFINITY) - (a.raw[sortKey] ?? Number.NEGATIVE_INFINITY));
-    const limit = Number(args.limit) > 0 ? Math.min(Number(args.limit), MAX_PROJECTS) : entries.length;
-    const shown = entries.slice(0, limit);
+    const sorted = sortEntries(entries, sortKey, args.sortDir === "asc");
+    const filtered = args.onlyNegative === true && metrics.includes("margin") ? onlyNegativeMargin(sorted) : sorted;
+    if (!filtered.length) return { total, shown: 0, note: "no projects match the filter (none with negative margin)" };
+    const limit = Number(args.limit) > 0 ? Math.min(Number(args.limit), MAX_PROJECTS) : filtered.length;
+    const shown = filtered.slice(0, limit);
 
     // Totais das colunas somáveis.
     const sums: Record<string, number> = {};
@@ -521,6 +527,7 @@ export const crossProjectSkill: HelpSkill = {
   description: "Cruza dados específicos de vários projetos em uma tabela.",
   instructions: `
 Para pedidos que misturam dados de vários projetos ("custo e margem dos projetos ativos", "compare faturas em aberto e change orders dos projetos de X"), use compare_projects uma vez, escolhendo em "metrics" só os campos pedidos. Não chame as ferramentas de projeto uma a uma. A tabela cruzada é anexada automaticamente; responda com os destaques (maior, menor, riscos) A ferramenta já cobre TODOS os projetos do filtro e inclui a linha de total; não precisa limitar.
+A tabela anexada é exatamente o que o usuário verá: se ele pedir só um subconjunto, filtre na própria chamada (não traga todos e liste só alguns no texto). "Menor margem", "margem mais baixa" ou "piores" = sortBy "margin" com sortDir "asc" (e limit se pedir os N piores); NÃO é o mesmo que margem negativa. Use onlyNegative=true só quando ele disser negativa, prejuízo ou no vermelho. Margin % "n/a" = projeto sem valor vendido; não cite como percentual.
 `.trim(),
   isAvailable: (ctx) => Boolean(ctx.companyId),
   tools: [compareProjects],

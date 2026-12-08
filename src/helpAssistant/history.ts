@@ -55,6 +55,7 @@ export async function getThreadContext(threadId: string): Promise<HelpThreadCont
       merged.projectId = context.projectId;
       merged.projectLabel = context.projectLabel;
     }
+    if (!merged.lastQuery && context.lastQuery) merged.lastQuery = context.lastQuery;
     if (!merged.subcontractorId && context.subcontractorId) {
       merged.subcontractorId = context.subcontractorId;
       merged.subcontractorLabel = context.subcontractorLabel;

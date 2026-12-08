@@ -49,6 +49,8 @@ export interface HelpThreadContext {
   projectLabel?: string;
   subcontractorId?: string;
   subcontractorLabel?: string;
+  /** Última consulta de dados (query_data/analyze), para follow-ups como "agora só os de NH". */
+  lastQuery?: { tool: string; entity: string; spec: string };
 }
 
 /**
